@@ -1,0 +1,70 @@
+name: Build Android APK (RIFTLAN)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Unzip project archive
+        run: |
+          mkdir -p app_src
+          unzip -o riftlan-android-fps-github.zip -d app_src
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Setup Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install npm dependencies
+        working-directory: app_src
+        run: npm install --no-audit --no-fund
+
+      - name: Build web assets to www/
+        working-directory: app_src
+        run: npx vite build --outDir www
+
+      - name: Add Android platform
+        working-directory: app_src
+        run: npx cap add android
+
+      - name: Register LanHostPlugin & patch AndroidManifest.xml
+        working-directory: app_src
+        run: python3 scripts/setup_android_lan.py
+
+      - name: Sync Capacitor Android
+        working-directory: app_src
+        run: npx cap sync android
+
+      - name: Copy GAME_BALANCE_AND_ASSETS_SPEC.json
+        working-directory: app_src
+        run: cp GAME_BALANCE_AND_ASSETS_SPEC.json android/app/src/main/assets/public/GAME_BALANCE_AND_ASSETS_SPEC.json || true
+
+      - name: Build Debug APK
+        working-directory: app_src/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RIFTLAN-debug-apk
+          path: app_src/android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
